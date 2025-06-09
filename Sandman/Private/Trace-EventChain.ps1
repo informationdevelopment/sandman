@@ -13,6 +13,15 @@ function Trace-EventChain {
         [int]$MinutesForward = 30
     )
 
+    $result = [PSCustomObject]@{
+        Computer = $Computer
+        TargetTime = $TargetTime
+        RootCauseFound = $false
+        RootCauseType = "Unknown"
+        RootCauseReason = "Not determined"
+        EventChain = @()
+    }
+
     # Get ALL events for the computer up to and slightly after target time
     $endTime = $TargetTime.AddMinutes($MinutesForward)
 
@@ -27,14 +36,7 @@ function Trace-EventChain {
 
     if ($relevantEvents.Count -eq 0) {
         # Return a result indicating no events were found
-        return [PSCustomObject]@{
-            Computer = $Computer
-            TargetTime = $TargetTime
-            RootCauseFound = $false
-            RootCauseType = "Unknown"
-            RootCauseReason = "No events found for this computer in the provided data."
-            EventChain = @()
-        }
+        return $result
     }
 
     # Get the earliest event time for this computer
@@ -114,15 +116,13 @@ function Trace-EventChain {
     }
 
     # Build the final result object
-    return [PSCustomObject]@{
-        Computer = $Computer
-        TargetTime = $TargetTime
-        RootCauseFound = $foundRoot
-        RootCauseType = $rootCauseType
-        RootCauseEvent = if ($rootCause) { $rootCause.EventName } else { $null }
-        RootCauseTime = if ($rootCause) { [datetime]::Parse($rootCause.EventTime) } else { $null }
-        RootCauseReason = $rootReason
-        PowerStateAtRoot = if ($rootCause) { $rootCause.PowerSource } else { "Unknown" }
-        EventChain = ($eventChain | Sort-Object { [datetime]::Parse($_.EventTime) })
-    }
+    $result.RootCauseFound = $foundRoot
+    $result.RootCauseType = $rootCauseType
+    $result.RootCauseEvent = if ($rootCause) { $rootCause.EventName } else { $null }
+    $result.RootCauseTime = if ($rootCause) { [datetime]::Parse($rootCause.EventTime) } else { $null }
+    $result.RootCauseReason = $rootReason
+    $result.PowerStateAtRoot = if ($rootCause) { $rootCause.PowerSource } else { "Unknown" }
+    $result.EventChain = ($eventChain | Sort-Object { [datetime]::Parse($_.EventTime) })
+
+    return $result
 } 
