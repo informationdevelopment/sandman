@@ -3,7 +3,7 @@
 # --- Configuration ---
 $ReportsToTest = @(
     "./sample-reports/Sleep Study 00-175 2025-06-08 20-48-54.html",
-    # "./sample-reports/Sleep Study 046LAP 2025-06-08 20-48-51.html", # Ignoring this report as it lacks LocalSprData
+    "./sample-reports/Sleep Study 046LAP 2025-06-08 20-48-51.html",   # Now supports HTML table format
     "./sample-reports/Sleep Study 191LAP 2025-06-08 20-50-10.html"
 )
 
