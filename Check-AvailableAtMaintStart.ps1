@@ -32,7 +32,7 @@ try {
 
     # Run the analysis
     Write-Host "Running sleep study analysis..."
-    $analysisResult = Get-SleepStudyAnalysis -ReportPath $ResolvedReportPath -TargetTime $TargetDateTime -Verbose
+    $analysisResult = Get-SleepStudyAnalysis -ReportPath $ResolvedReportPath -TargetTime $TargetDateTime -Verbose:$VerbosePreference
     
     Write-Host "Analysis complete. Raw result:"
     Write-Host ($analysisResult | Format-List | Out-String)
@@ -67,7 +67,12 @@ try {
     # --- Provide detailed context for the technician ---
     if ($analysisResult.RootCauseFound) {
         Write-Host "Root Cause Event: $($analysisResult.RootCauseEvent)"
-        Write-Host "Time of Event:    $($analysisResult.RootCauseTime | Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+        $rootCauseTimeFormatted = if ($analysisResult.RootCauseTime) { 
+            $analysisResult.RootCauseTime.ToString('yyyy-MM-dd HH:mm:ss') 
+        } else { 
+            "Unknown" 
+        }
+        Write-Host "Time of Event:    $rootCauseTimeFormatted"
         Write-Host "Power at Event:   $($analysisResult.PowerStateAtRoot)"
     }
     

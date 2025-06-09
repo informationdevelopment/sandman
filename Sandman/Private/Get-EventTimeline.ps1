@@ -5,26 +5,45 @@ function Get-EventTimeline {
         [array]$Scenarios
     )
 
+    Write-Verbose "--- DEBUG: Get-EventTimeline Input ---"
+    Write-Verbose "Received $($Scenarios.Count) scenarios"
+    
+    # Show first few scenarios around our target date
+    $targetDate = [datetime]"2025-06-04"
+    $relevantScenarios = $Scenarios | Where-Object { 
+        $_.EntryTimestampLocal -ge $targetDate.AddDays(-1) -and $_.EntryTimestampLocal -le $targetDate.AddDays(1)
+    } | Sort-Object EntryTimestampLocal | Select-Object -First 10
+    
+    Write-Verbose "Scenarios around target time (June 3-4, 2025):"
+    foreach ($s in $relevantScenarios) {
+        Write-Verbose "  Scenario Type: $($s.Type), SessionId: $($s.SessionId)"
+        Write-Verbose "    Entry: $($s.EntryTimestampLocal) - $($s.EnterReason)"
+        Write-Verbose "    Exit:  $($s.ExitTimestampLocal) - $($s.ExitReason)"
+        Write-Verbose "    OnAc: $($s.OnAc)"
+        Write-Verbose "    ---"
+    }
+    Write-Verbose "-----------------------------------"
+
     $allEvents = [System.Collections.Generic.List[psobject]]::new()
     $eventId = 1
 
     foreach ($scenario in $Scenarios) {
         # Extract Entry Event
-        if ($scenario.EntryEvent -and $scenario.EntryEvent -ne "" -and $scenario.EntryEvent -ne "----") {
+        if ($scenario.EnterReason -and $scenario.EnterReason -ne "" -and $scenario.EnterReason -ne "----") {
             $entryEvent = [PSCustomObject]@{
                 EventID              = $eventId++
-                ScenarioID           = $scenario.ID
+                ScenarioID           = $scenario.SessionId  # Use SessionId instead of ID
                 Computer             = $scenario.Computer
-                EventTime            = $scenario.StartTime
+                EventTime            = $scenario.EntryTimestampLocal.ToString('yyyy-MM-dd HH:mm:ss')
                 EventType            = "Entry"
-                EventName            = $scenario.EntryEvent
-                ScenarioType         = $scenario.ScenarioType
-                ScenarioTypeName     = $scenario.ScenarioTypeName
-                PowerSource          = $scenario.PowerSource
-                BatteryPct           = $scenario.BatteryPctEntry
-                NextScenarioID       = $scenario.NextID
-                PrevScenarioID       = $scenario.PreviousID
-                FileName             = $scenario.FileName
+                EventName            = $scenario.EnterReason
+                ScenarioType         = $scenario.Type
+                ScenarioTypeName     = $scenario.Type  # Use Type for both
+                PowerSource          = if ($scenario.OnAc) { "AC Power" } else { "Battery" }
+                BatteryPct           = 0  # We don't have this data easily accessible
+                NextScenarioID       = $null
+                PrevScenarioID       = $null
+                FileName             = ""
                 IsHumanAction        = $false
                 IsSystemAction       = $false
                 IsPowerChange        = $false
@@ -81,21 +100,21 @@ function Get-EventTimeline {
         }
         
         # Extract Exit Event
-        if ($scenario.ExitEvent -and $scenario.ExitEvent -ne "" -and $scenario.ExitEvent -ne "----") {
+        if ($scenario.ExitReason -and $scenario.ExitReason -ne "" -and $scenario.ExitReason -ne "----") {
             $exitEvent = [PSCustomObject]@{
                 EventID              = $eventId++
-                ScenarioID           = $scenario.ID
+                ScenarioID           = $scenario.SessionId  # Use SessionId instead of ID
                 Computer             = $scenario.Computer
-                EventTime            = $scenario.EndTime
+                EventTime            = $scenario.ExitTimestampLocal.ToString('yyyy-MM-dd HH:mm:ss')
                 EventType            = "Exit"
-                EventName            = $scenario.ExitEvent
-                ScenarioType         = $scenario.ScenarioType
-                ScenarioTypeName     = $scenario.ScenarioTypeName
-                PowerSource          = $scenario.PowerSource
-                BatteryPct           = $scenario.BatteryPctExit
-                NextScenarioID       = $scenario.NextID
-                PrevScenarioID       = $scenario.PreviousID
-                FileName             = $scenario.FileName
+                EventName            = $scenario.ExitReason
+                ScenarioType         = $scenario.Type
+                ScenarioTypeName     = $scenario.Type  # Use Type for both
+                PowerSource          = if ($scenario.OnAc) { "AC Power" } else { "Battery" }
+                BatteryPct           = 0  # We don't have this data easily accessible
+                NextScenarioID       = $null
+                PrevScenarioID       = $null
+                FileName             = ""
                 IsHumanAction        = $false
                 IsSystemAction       = $false
                 IsPowerChange        = $false
@@ -153,5 +172,18 @@ function Get-EventTimeline {
     }
 
     $sortedEvents = $allEvents | Sort-Object Computer, { [datetime]::Parse($_.EventTime) }
+    
+    Write-Verbose "Created $($sortedEvents.Count) events total"
+    Write-Verbose "Sample events around target time:"
+    $targetTime = [datetime]"2025-06-04 00:15:00"
+    $nearEvents = $sortedEvents | Where-Object { 
+        $eventTime = [datetime]::Parse($_.EventTime)
+        $eventTime -ge $targetTime.AddHours(-8) -and $eventTime -le $targetTime.AddHours(1)
+    } | Sort-Object { [datetime]::Parse($_.EventTime) }
+    
+    foreach ($event in $nearEvents) {
+        Write-Verbose "  $($event.EventTime) - $($event.EventType) - $($event.EventName) (Type: $($event.ScenarioType))"
+    }
+    
     return $sortedEvents
 }

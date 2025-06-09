@@ -1,0 +1,19 @@
+# This script is the RootModule for the Sandman module.
+# Its primary purpose is to handle any complex loading logic that cannot be
+# expressed in the .psd1 manifest file, such as loading .NET assemblies.
+
+# Construct the path to the DLL
+$dllPath = Join-Path -Path $PSScriptRoot -ChildPath 'Resources/HtmlAgilityPack/lib/netstandard2.0/HtmlAgilityPack.dll'
+
+# Load the DLL
+try {
+    Add-Type -Path $dllPath
+}
+catch {
+    Write-Error "Failed to load HtmlAgilityPack.dll from '$dllPath'. Ensure the file exists and is accessible. Error: $_"
+    # This is a critical failure, so we stop the module from loading.
+    return 
+}
+
+# NOTE: All function exporting and private script processing is now handled
+# by the Sandman.psd1 module manifest. 

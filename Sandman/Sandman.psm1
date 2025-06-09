@@ -1,46 +1,39 @@
-# Construct the path to the DLL
-$dllPath = Join-Path -Path $PSScriptRoot -ChildPath 'Resources/HtmlAgilityPack/lib/netstandard2.0/HtmlAgilityPack.dll'
+# This script is the RootModule for the Sandman module.
+# It handles all loading and exporting logic.
 
-# Load the DLL
-Write-Verbose "Attempting to load HtmlAgilityPack from $dllPath"
+# Load the required .NET assembly
 try {
+    $dllPath = Join-Path -Path $PSScriptRoot -ChildPath 'Resources/HtmlAgilityPack/lib/netstandard2.0/HtmlAgilityPack.dll'
     Add-Type -Path $dllPath
-    Write-Verbose "Successfully loaded HtmlAgilityPack.dll"
 }
 catch {
-    Write-Error "Failed to load HtmlAgilityPack.dll from '$dllPath'. Ensure the file exists and is accessible. Error: $_"
-    return # Stop loading if the core dependency is missing
+    Write-Error "Failed to load HtmlAgilityPack.dll. Error: $_"
+    return 
 }
 
-# Process private functions
-$privateScripts = @(
-    "Private/Get-ScenariosFromReport.ps1",
-    "Private/Get-EventTimeline.ps1",
-    "Private/Trace-EventChain.ps1"
-)
+# Get the paths to all private and public function scripts
+$privateFunctions = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'Private/*.ps1')).FullName
+$publicFunctions = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'Public/*.ps1')).FullName
 
-foreach ($script in $privateScripts) {
+# Load all private functions into the module scope
+foreach ($script in $privateFunctions) {
     try {
-        . (Join-Path $PSScriptRoot $script)
-        Write-Verbose "Successfully processed private script: $script"
+        . $script
     }
     catch {
         Write-Error "Failed to process private script '$script': $_"
     }
 }
 
-# Get all public function files
-$publicFunctions = Get-ChildItem -Path $PSScriptRoot\Public\*.ps1 -ErrorAction SilentlyContinue
-
-# Dot source the public function files
-foreach ($functionFile in $publicFunctions) {
+# Load all public functions into the module scope
+foreach ($script in $publicFunctions) {
     try {
-        . $functionFile.FullName
+        . $script
     }
     catch {
-        Write-Error "Failed to import function $($functionFile.FullName): $_"
+        Write-Error "Failed to process public script '$script': $_"
     }
 }
 
-# Export the public functions defined in the manifest
-Export-ModuleMember -Function $publicFunctions.BaseName 
+# Export ONLY the public functions by their base name
+Export-ModuleMember -Function (Get-ChildItem -Path (Join-Path $PSScriptRoot 'Public/*.ps1') | Select-Object -ExpandProperty BaseName) 
