@@ -312,28 +312,27 @@ function Trace-EventChain {
                 }
             }
             
-            # 5. HYBRID SHUTDOWN TRANSITIONS - Specific handling for hybrid shutdown ending
+            # 5. HYBRID SHUTDOWN TRANSITIONS - Look for what initiated the hybrid shutdown, not what ended it
             elseif (($event.EventName -match "Unknown") -and ($event.EventType -eq "Exit") -and 
                     ($event.ScenarioType -eq 6)) {
-                # This is likely the end of a hybrid shutdown period
-                Write-Verbose "    -> Found hybrid shutdown transition: $($event.EventName)"
-                if (-not $bestCandidateRoot) {
-                    $bestCandidateRoot = $event
-                    $bestCandidateType = "System"
-                    $bestCandidateReason = "End of Application API-initiated hybrid shutdown leading to $($unavailableStates[0])"
-                }
-                # For hybrid shutdown transitions, stop here - this is the proximate cause
-                break
+                # This is the end of a hybrid shutdown period - keep looking for what started it
+                Write-Verbose "    -> Found end of hybrid shutdown period, continue searching for initiating cause"
+                # Don't stop here - the real cause is what started the hybrid shutdown, not what ended it
             }
             
-            # 6. SYSTEM OPERATIONS - Lowest priority, but distinguish Application API
+            # 6. SYSTEM OPERATIONS - Application API that initiates hybrid shutdown
             elseif ($systemOperations | Where-Object { $event.EventName -match $_ }) {
                 Write-Verbose "    -> Found system operation: $($event.EventName)"
                 if (-not $bestCandidateRoot) {
                     $bestCandidateRoot = $event
                     $bestCandidateType = "System"
                     if ($event.EventName -match "Application API") {
-                        $bestCandidateReason = "Application-initiated action ($($event.EventName)) leading to $($unavailableStates[0])"
+                        # Check if this Application API is starting a hybrid shutdown that's still affecting us
+                        if ($unavailableStates -contains "Hybrid Shutdown" -or $unavailableStates -contains "Screen Off") {
+                            $bestCandidateReason = "Application API-initiated hybrid shutdown causing $($unavailableStates[0]) state"
+                        } else {
+                            $bestCandidateReason = "Application-initiated action ($($event.EventName)) leading to $($unavailableStates[0])"
+                        }
                     } else {
                         $bestCandidateReason = "System operation ($($event.EventName)) leading to $($unavailableStates[0])"
                     }
