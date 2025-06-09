@@ -1,0 +1,29 @@
+# PowerShell general
+/Modules/
+/bin/
+/obj/
+
+# Common PowerShell files
+*.ps1xml
+*.psd1.bak
+*.psm1.bak
+*.ps1.bak
+
+# CSV and Log files - typically generated artifacts
+*.csv
+*.log
+
+# Training data and archived scripts
+/training/data/
+/archive/
+
+# OS-specific
+.DS_Store
+Thumbs.db
+
+# User-specific
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates 
