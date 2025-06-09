@@ -1,8 +1,64 @@
-param(
-    [string]$ResourcesPath = ".\resources",
-    [string]$DatabaseFile = "training-database.csv",
-    [string]$TrainingFile = "training-scenarios.csv"
-)
+function New-SandmanTrainingDatabase {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory=$true, ValueFromPipeline=$true)]
+        [string[]]$Path,
+
+        [Parameter(Mandatory=$false)]
+        [string]$OutputPath = "training-database.csv"
+    )
+
+    Begin {
+        Write-Host "Creating Training Database..." -ForegroundColor Green
+        $allScenarios = [System.Collections.Generic.List[psobject]]::new()
+    }
+
+    Process {
+        foreach ($p in $Path) {
+            try {
+                # This handles wildcards in paths
+                $resolvedPaths = Resolve-Path $p -ErrorAction SilentlyContinue
+                if (-not $resolvedPaths) {
+                    Write-Warning "Could not find any files matching path: $p"
+                    continue
+                }
+            }
+            catch {
+                Write-Warning "Invalid path specified: $p. $_"
+                continue
+            }
+
+            foreach ($file in $resolvedPaths) {
+                Write-Host "Processing: $($file.Path)" -ForegroundColor Yellow
+                try {
+                    # Use the module's private function to do the parsing
+                    # This assumes the Sandman module is imported, so private functions are available.
+                    $scenarios = Get-ScenariosFromReport -ReportPath $file.Path
+                    if ($scenarios) {
+                        $allScenarios.AddRange($scenarios)
+                        Write-Host "  Found $($scenarios.Count) scenarios." -ForegroundColor Cyan
+                    }
+                }
+                catch {
+                    Write-Warning "Failed to process report '$($file.Path)': $_"
+                }
+            }
+        }
+    }
+
+    End {
+        if ($allScenarios.Count -eq 0) {
+            Write-Warning "No scenarios were extracted. No database file will be generated."
+            return
+        }
+
+        # Export complete database
+        $allScenarios | Export-Csv -Path $OutputPath -NoTypeInformation
+        Write-Host "`nDatabase Creation Summary:" -ForegroundColor Green
+        Write-Host "  Total scenarios: $($allScenarios.Count)" -ForegroundColor White
+        Write-Host "  Database exported to: $OutputPath" -ForegroundColor White
+    }
+}
 
 # Function to extract JSON data from HTML file
 function Get-JsonFromHtml {

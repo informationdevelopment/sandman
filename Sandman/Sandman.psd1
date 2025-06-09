@@ -14,7 +14,10 @@
 
     # Functions to export from the module
     FunctionsToExport = @(
-        'Get-SleepStudyAnalysis'
+        'Get-SleepStudyAnalysis',
+        'New-SandmanTrainingDatabase',
+        'Get-SandmanScenarioPattern',
+        'New-SandmanEventTimelineFile'
     )
 
     # Scripts to run in the module's scope to make private functions available
