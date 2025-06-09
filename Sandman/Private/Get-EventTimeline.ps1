@@ -28,15 +28,31 @@ function Get-EventTimeline {
     $eventId = 1
 
     foreach ($scenario in $Scenarios) {
-        # Extract Entry Event
+        # Extract Entry Event (including scenarios with meaningful duration but placeholder entry reasons)
+        $shouldCreateEntryEvent = $false
+        $entryEventName = $scenario.EnterReason
+        
         if ($scenario.EnterReason -and $scenario.EnterReason -ne "" -and $scenario.EnterReason -ne "----") {
+            $shouldCreateEntryEvent = $true
+        }
+        # CRITICAL FIX: Create synthetic entry events for scenarios with meaningful duration but placeholder entry reasons
+        elseif ($scenario.EnterReason -eq "----" -and $scenario.EntryTimestampLocal -and $scenario.ExitTimestampLocal) {
+            $duration = $scenario.ExitTimestampLocal - $scenario.EntryTimestampLocal
+            if ($duration.TotalMinutes -gt 30) {  # Only for scenarios longer than 30 minutes
+                $shouldCreateEntryEvent = $true
+                $entryEventName = "Start of Period"  # Synthetic event name
+                Write-Verbose "  Creating synthetic entry event for scenario with $($duration.TotalHours.ToString('F1')) hour duration"
+            }
+        }
+        
+        if ($shouldCreateEntryEvent) {
             $entryEvent = [PSCustomObject]@{
                 EventID              = $eventId++
                 ScenarioID           = $scenario.SessionId  # Use SessionId instead of ID
                 Computer             = $scenario.Computer
                 EventTime            = $scenario.EntryTimestampLocal.ToString('yyyy-MM-dd HH:mm:ss')
                 EventType            = "Entry"
-                EventName            = $scenario.EnterReason
+                EventName            = $entryEventName
                 ScenarioType         = $scenario.Type
                 ScenarioTypeName     = $scenario.Type  # Use Type for both
                 PowerSource          = if ($scenario.OnAc) { "AC Power" } else { "Battery" }
@@ -94,20 +110,40 @@ function Get-EventTimeline {
                     $entryEvent.IsHumanAction = $true
                     $entryEvent.EventCategory = "Battery Management"
                 }
+                "Start of Period" {
+                    $entryEvent.IsSystemAction = $true
+                    $entryEvent.EventCategory = "Period Transition"
+                }
                 default { $entryEvent.EventCategory = "Other" }
             }
             $allEvents.Add($entryEvent)
         }
         
-        # Extract Exit Event
+        # Extract Exit Event (including scenarios with meaningful duration but placeholder exit reasons)
+        $shouldCreateExitEvent = $false
+        $exitEventName = $scenario.ExitReason
+        
         if ($scenario.ExitReason -and $scenario.ExitReason -ne "" -and $scenario.ExitReason -ne "----") {
+            $shouldCreateExitEvent = $true
+        }
+        # CRITICAL FIX: Create synthetic exit events for scenarios with meaningful duration but placeholder exit reasons
+        elseif ($scenario.ExitReason -eq "----" -and $scenario.EntryTimestampLocal -and $scenario.ExitTimestampLocal) {
+            $duration = $scenario.ExitTimestampLocal - $scenario.EntryTimestampLocal
+            if ($duration.TotalMinutes -gt 30) {  # Only for scenarios longer than 30 minutes
+                $shouldCreateExitEvent = $true
+                $exitEventName = "End of Period"  # Synthetic event name
+                Write-Verbose "  Creating synthetic exit event for scenario with $($duration.TotalHours.ToString('F1')) hour duration"
+            }
+        }
+        
+        if ($shouldCreateExitEvent) {
             $exitEvent = [PSCustomObject]@{
                 EventID              = $eventId++
                 ScenarioID           = $scenario.SessionId  # Use SessionId instead of ID
                 Computer             = $scenario.Computer
                 EventTime            = $scenario.ExitTimestampLocal.ToString('yyyy-MM-dd HH:mm:ss')
                 EventType            = "Exit"
-                EventName            = $scenario.ExitReason
+                EventName            = $exitEventName
                 ScenarioType         = $scenario.Type
                 ScenarioTypeName     = $scenario.Type  # Use Type for both
                 PowerSource          = if ($scenario.OnAc) { "AC Power" } else { "Battery" }
@@ -164,6 +200,10 @@ function Get-EventTimeline {
                 "Restricted Standby" {
                     $exitEvent.IsHumanAction = $true
                     $exitEvent.EventCategory = "Battery Management"
+                }
+                "End of Period" {
+                    $exitEvent.IsSystemAction = $true
+                    $exitEvent.EventCategory = "Period Transition"
                 }
                 default { $exitEvent.EventCategory = "Other" }
             }
