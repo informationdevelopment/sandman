@@ -23,11 +23,11 @@ function Get-ScenariosFromReport {
         }
     }
 
-    if ($scriptNode -eq $null) {
+    if ($null -eq $scriptNode) {
         Write-Verbose "No LocalSprData found. Attempting to parse HTML table format..."
         return Get-ScenariosFromHtmlTable -doc $doc
     }
-
+    
     # Extract the JavaScript data more carefully
     $scriptContent = $scriptNode.InnerText
     $varStart = $scriptContent.IndexOf("var LocalSprData = ")
@@ -61,7 +61,7 @@ function Get-ScenariosFromReport {
     }
 
     $jsonString = $scriptContent.Substring($jsonStart, $jsonEnd - $jsonStart)
-    
+
     Write-Verbose "Attempting to parse JSON data..."
     Write-Verbose "JSON string length: $($jsonString.Length) characters"
 
@@ -106,7 +106,7 @@ function Get-ScenariosFromReport {
     if (-not $sessionsData) {
         Write-Verbose "Could not find Sessions data. Available properties and their types:"
         foreach ($prop in $data.PSObject.Properties) {
-            $valueType = if ($prop.Value -eq $null) { "null" } else { $prop.Value.GetType().Name }
+            $valueType = if ($null -eq $prop.Value) { "null" } else { $prop.Value.GetType().Name }
             $count = if ($prop.Value -is [Array]) { " (Count: $($prop.Value.Count))" } else { "" }
             Write-Verbose "  - $($prop.Name): $valueType$count"
         }
@@ -277,7 +277,7 @@ function Get-ScenariosFromHtmlTable {
     if ($tempScenarios.Count -eq 0) {
         throw "No valid scenarios found in HTML table."
     }
-    
+
     Write-Verbose "Parsed $($tempScenarios.Count) scenarios from HTML table"
     
     # Sort by entry time to establish chronological order

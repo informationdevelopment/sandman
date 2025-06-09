@@ -175,7 +175,6 @@ function Trace-EventChain {
         
         # Find the last time system was in an available state before this unavailable period
         if ($unavailableTransitionTime) {
-            $availableScenarios = @()
             foreach ($group in $scenarioGroups) {
                 if (-not $group.Name -or $group.Name -eq "") { continue }
                 
@@ -245,15 +244,12 @@ function Trace-EventChain {
 
         # REVISED LOGIC: Distinguish between direct human actions and system consequences
         $directHumanActions = @("Lid", "Power Button")  # Actions that start causal chains
-        $humanPowerActions = @("Power Source Changed")  # Direct power management actions
         $systemConsequences = @("Hibernate from Sleep.*Battery", "Reserve Battery", "Standby Battery", "Restricted Standby", "Battery Drain", "Video Idle Timeout", "MonitorOff")
         $systemOperations = @("Application API", "Kernel API", "Boot", "Initialization")
 
         Write-Verbose "Tracing backward through causally relevant events to find root cause..."
 
         foreach ($event in $causallyRelevantEvents) {
-            $eventTime = [datetime]::Parse($event.EventTime)
-            
             # Update power state tracking
             if ($event.PowerSource -ne "Unknown") {
                 $lastPowerState = $event.PowerSource
@@ -352,7 +348,7 @@ function Trace-EventChain {
             $rootReason = $bestCandidateReason
         }
 
-        $foundRoot = ($rootCause -ne $null)
+        $foundRoot = ($null -ne $rootCause)
 
         # Build the final result object - system is UNAVAILABLE
         $result.RootCauseFound = $foundRoot
