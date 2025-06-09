@@ -24,7 +24,8 @@ function Get-ScenariosFromReport {
     }
 
     if ($scriptNode -eq $null) {
-        throw "Could not find script node containing 'LocalSprData' in the HTML document."
+        Write-Verbose "No LocalSprData found. Attempting to parse HTML table format..."
+        return Get-ScenariosFromHtmlTable -doc $doc
     }
 
     # Extract the JavaScript data more carefully
@@ -171,5 +172,149 @@ function Get-ScenariosFromReport {
     }
     
     Write-Verbose "Converted $($scenarios.Count) sessions to scenario objects."
+    return $scenarios
+}
+
+function Get-ScenariosFromHtmlTable {
+    param(
+        [Parameter(Mandatory=$true)]
+        [HtmlAgilityPack.HtmlDocument]$doc
+    )
+    
+    Write-Verbose "Parsing HTML table format for session data..."
+    
+    # Find the summary table
+    $summaryTable = $doc.DocumentNode.SelectSingleNode("//table[@id='summary-table']")
+    if (-not $summaryTable) {
+        throw "Could not find summary table with id 'summary-table' in HTML document."
+    }
+    
+    # Get computer name from system information section
+    $computerNameNode = $doc.DocumentNode.SelectSingleNode("//td[contains(text(), 'COMPUTER NAME')]/following-sibling::td")
+    $computer = if ($computerNameNode) { $computerNameNode.InnerText.Trim() } else { "Unknown" }
+    
+    Write-Verbose "Found HTML table with computer: $computer"
+    
+    # Get all data rows (skip header)
+    $rows = $summaryTable.SelectNodes(".//tr[position()>1]")
+    if (-not $rows) {
+        throw "No data rows found in summary table."
+    }
+    
+    Write-Verbose "Found $($rows.Count) table rows to process"
+    
+    # Parse each row into scenario objects
+    $tempScenarios = @()
+    foreach ($row in $rows) {
+        $cells = $row.SelectNodes(".//td")
+        if ($cells.Count -lt 4) { continue }
+        
+        # Extract data from table cells
+        $sessionId = $cells[0].SelectSingleNode(".//a")?.InnerText?.Trim()
+        if (-not $sessionId) { continue }
+        
+        # Parse date and time from dateTime cell
+        $dateTimeCell = $cells[1]
+        $dateSpan = $dateTimeCell.SelectSingleNode(".//span[@class='date']")?.InnerText?.Trim()
+        $timeSpan = $dateTimeCell.SelectSingleNode(".//span[@class='time']")?.InnerText?.Trim()
+        
+        if (-not $timeSpan) { continue }
+        
+        # Combine date and time
+        $dateTimeStr = if ($dateSpan -and $dateSpan -ne "" -and $dateSpan -ne " ") {
+            "$dateSpan $timeSpan"
+        } else {
+            # Use previous date if date is empty (same day continuation)
+            if ($tempScenarios.Count -gt 0) {
+                $prevDate = $tempScenarios[-1].EntryTimestampLocal.ToString("yyyy-MM-dd")
+                "$prevDate $timeSpan"
+            } else {
+                "2025-01-01 $timeSpan"  # Fallback
+            }
+        }
+        
+        try {
+            $entryTime = [datetime]::Parse($dateTimeStr)
+        } catch {
+            Write-Verbose "Could not parse datetime: $dateTimeStr"
+            continue
+        }
+        
+        # Duration from hms cell  
+        $duration = $cells[2].InnerText.Trim()
+        
+        # State from state cell
+        $state = $cells[3].InnerText.Trim()
+        
+        # Convert state name to scenario type
+        $scenarioType = switch -Regex ($state) {
+            "Active" { 0; break }
+            "Screen Off" { 1; break }
+            "Sleep" { 2; break }
+            "Hibernate" { 5; break }
+            "Shutdown.*Hybrid" { 6; break }
+            "Shutdown" { 6; break }
+            "Abnormal Shutdown" { 7; break }
+            "Bugcheck" { 7; break }
+            default { 0; break }
+        }
+        
+        # Determine power source (assume AC for most states)
+        $onAc = $state -notmatch "Battery"
+        
+        $tempScenarios += [PSCustomObject]@{
+            SessionId = [int]$sessionId
+            Type = $scenarioType
+            EntryTimestampLocal = $entryTime
+            EnterReason = $state
+            ExitReason = "----"
+            OnAc = $onAc
+            Computer = $computer
+            Duration = $duration
+        }
+    }
+    
+    if ($tempScenarios.Count -eq 0) {
+        throw "No valid scenarios found in HTML table."
+    }
+    
+    Write-Verbose "Parsed $($tempScenarios.Count) scenarios from HTML table"
+    
+    # Sort by entry time to establish chronological order
+    $tempScenarios = $tempScenarios | Sort-Object EntryTimestampLocal
+    
+    # Calculate proper end times based on next scenario start times (same logic as JSON version)
+    $scenarios = @()
+    for ($i = 0; $i -lt $tempScenarios.Count; $i++) {
+        $currentScenario = $tempScenarios[$i]
+        
+        # Calculate end time as the start time of the next scenario (if exists)
+        if ($i + 1 -lt $tempScenarios.Count) {
+            $nextScenario = $tempScenarios[$i + 1]
+            $exitTimeLocal = $nextScenario.EntryTimestampLocal
+        } else {
+            # Last scenario - ongoing
+            $exitTimeLocal = $null
+        }
+        
+        # Convert local time to UTC (assuming same offset as other reports)
+        $entryTimeUtc = $currentScenario.EntryTimestampLocal.AddHours(7)  # Convert from GMT-7 to UTC
+        $exitTimeUtc = if ($exitTimeLocal) { $exitTimeLocal.AddHours(7) } else { $null }
+        
+        $scenarios += [PSCustomObject]@{
+            SessionId = $currentScenario.SessionId
+            Type = $currentScenario.Type
+            EntryTimestamp = $entryTimeUtc
+            EntryTimestampLocal = $currentScenario.EntryTimestampLocal
+            ExitTimestamp = $exitTimeUtc
+            ExitTimestampLocal = $exitTimeLocal
+            EnterReason = $currentScenario.EnterReason
+            ExitReason = $currentScenario.ExitReason
+            OnAc = $currentScenario.OnAc
+            Computer = $currentScenario.Computer
+        }
+    }
+    
+    Write-Verbose "Converted $($scenarios.Count) sessions to scenario objects using HTML table format."
     return $scenarios
 } 

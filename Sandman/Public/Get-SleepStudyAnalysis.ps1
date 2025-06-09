@@ -79,13 +79,16 @@ function Get-SleepStudyAnalysis {
         Write-Verbose "Trace-EventChain result: $($analysisResult | Out-String)"
         
         # Step 4: Determine final availability status
-        # If no blocking root cause was found, we assume the system was available.
-        $isAvailable = if (-not $analysisResult.RootCauseFound) {
-            Write-Verbose "Analysis complete: Root cause NOT found. System determined to be available."
-            $true
-        } else {
+        # Check if system is in an unavailable state, regardless of root cause detection
+        $isAvailable = if ($analysisResult.RootCauseReason -match "Sleep|Hibernate|Screen Off|Shutdown") {
+            Write-Verbose "Analysis complete: System determined to be unavailable due to power state: $($analysisResult.RootCauseReason)"
+            $false
+        } elseif ($analysisResult.RootCauseFound) {
             Write-Verbose "Analysis complete: Root cause found. System determined to be unavailable."
             $false
+        } else {
+            Write-Verbose "Analysis complete: No unavailable state detected. System determined to be available."
+            $true
         }
 
         # Create the final result object with the IsAvailable property
