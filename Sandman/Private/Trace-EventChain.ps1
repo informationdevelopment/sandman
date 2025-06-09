@@ -126,6 +126,20 @@ function Trace-EventChain {
             $unavailableStates += "Hibernate"  
             Write-Verbose "  -> Found Hibernate state (Type 5)"
         }
+        # CRITICAL FIX: Type 6 with Application API entry and long duration = Hybrid Shutdown
+        elseif ($scenario.ScenarioType -eq 6 -and $scenario.EntryEvent -match "Application API") {
+            # Check if this is a long-duration scenario (likely Hybrid Shutdown)
+            $startTime = $scenario.StartTime
+            $endTime = if ($scenario.EndTime) { $scenario.EndTime } else { Get-Date }
+            $duration = $endTime - $startTime
+            
+            if ($duration.TotalHours -gt 1) {  # Hybrid shutdown is typically long duration
+                $unavailableStates += "Hybrid Shutdown"
+                Write-Verbose "  -> Found Hybrid Shutdown state (Type 6 + Application API + long duration: $($duration.TotalHours.ToString('F1')) hours)"
+            } else {
+                Write-Verbose "  -> Found short Type 6 Application API scenario ($($duration.TotalMinutes.ToString('F1')) minutes) - treating as available"
+            }
+        }
         # Check for other indicators of unavailability
         elseif ($scenario.EntryEvent -match "Hibernate|Transition To Sleep" -or 
                 $scenario.ExitEvent -match "Hibernate|Transition To Sleep") {
@@ -143,6 +157,82 @@ function Trace-EventChain {
             [datetime]::Parse($_.EventTime) -le $TargetTime
         } | Sort-Object { [datetime]::Parse($_.EventTime) } -Descending
 
+        # CRITICAL FIX: Find the most recent transition INTO unavailable state
+        # Don't trace back beyond periods when system was active (causal breaks)
+        $lastAvailableTime = $null
+        $unavailableTransitionTime = $null
+        
+        # Find when the current unavailable period began
+        Write-Verbose "Determining when current unavailable period began..."
+        foreach ($scenario in $scenariosAtTargetTime) {
+            if ($scenario.StartTime) {
+                if (-not $unavailableTransitionTime -or $scenario.StartTime -gt $unavailableTransitionTime) {
+                    $unavailableTransitionTime = $scenario.StartTime
+                    Write-Verbose "  -> Unavailable period started at: $unavailableTransitionTime"
+                }
+            }
+        }
+        
+        # Find the last time system was in an available state before this unavailable period
+        if ($unavailableTransitionTime) {
+            $availableScenarios = @()
+            foreach ($group in $scenarioGroups) {
+                if (-not $group.Name -or $group.Name -eq "") { continue }
+                
+                $scenarioEvents = $group.Group | Sort-Object { [datetime]::Parse($_.EventTime) }
+                $startEvent = $scenarioEvents | Where-Object { $_.EventType -eq "Entry" } | Select-Object -First 1
+                $endEvent = $scenarioEvents | Where-Object { $_.EventType -eq "Exit" } | Select-Object -First 1
+                
+                if ($startEvent) {
+                    $startTime = [datetime]::Parse($startEvent.EventTime)
+                    $endTime = if ($endEvent) { [datetime]::Parse($endEvent.EventTime) } else { $null }
+                    
+                    # Available states: Type 6 = Active (but NOT if it's Application API hybrid shutdown), Type 8 = Video, etc.
+                    $isAvailable = $false
+                    if ($startEvent.ScenarioType -eq 8 -or $startEvent.ScenarioType -eq 0) {
+                        $isAvailable = $true
+                    }
+                    elseif ($startEvent.ScenarioType -eq 6) {
+                        # Type 6 is only available if it's NOT a long-duration Application API scenario (hybrid shutdown)
+                        if ($startEvent.EventName -match "Application API" -and $endTime) {
+                            $duration = $endTime - $startTime
+                            if ($duration.TotalHours -le 1) {
+                                $isAvailable = $true  # Short Application API = truly active
+                                Write-Verbose "    -> Short Type 6 Application API scenario - treating as available"
+                            } else {
+                                Write-Verbose "    -> Long Type 6 Application API scenario - treating as hybrid shutdown (unavailable)"
+                            }
+                        } else {
+                            $isAvailable = $true  # Other Type 6 scenarios are available
+                        }
+                    }
+                    
+                    if ($isAvailable) {
+                        # Check if this available period ended before current unavailable period
+                        if ($endTime -and $endTime -le $unavailableTransitionTime) {
+                            if (-not $lastAvailableTime -or $endTime -gt $lastAvailableTime) {
+                                $lastAvailableTime = $endTime
+                                Write-Verbose "  -> Found available period ending at: $lastAvailableTime"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        # Only consider events after the last available period (respect causal breaks)
+        $causallyRelevantEvents = if ($lastAvailableTime) {
+            Write-Verbose "  -> CAUSAL BREAK detected: Limiting search to events at/after last available period: $lastAvailableTime"
+            $filteredEvents = $eventsBeforeTarget | Where-Object {
+                [datetime]::Parse($_.EventTime) -ge $lastAvailableTime
+            }
+            Write-Verbose "  -> Filtered from $($eventsBeforeTarget.Count) to $($filteredEvents.Count) causally relevant events"
+            $filteredEvents
+        } else {
+            Write-Verbose "  -> No recent available period found, considering all events"
+            $eventsBeforeTarget
+        }
+
         $rootCause = $null
         $rootCauseType = "Unknown"
         $rootReason = "System is in $($unavailableStates[0]) state"
@@ -159,9 +249,9 @@ function Trace-EventChain {
         $systemConsequences = @("Hibernate from Sleep.*Battery", "Reserve Battery", "Standby Battery", "Restricted Standby", "Battery Drain", "Video Idle Timeout", "MonitorOff")
         $systemOperations = @("Application API", "Kernel API", "Boot", "Initialization")
 
-        Write-Verbose "Tracing backward through events to find root cause..."
+        Write-Verbose "Tracing backward through causally relevant events to find root cause..."
 
-        foreach ($event in $eventsBeforeTarget) {
+        foreach ($event in $causallyRelevantEvents) {
             $eventTime = [datetime]::Parse($event.EventTime)
             
             # Update power state tracking
@@ -222,13 +312,31 @@ function Trace-EventChain {
                 }
             }
             
-            # 5. SYSTEM OPERATIONS - Lowest priority
+            # 5. HYBRID SHUTDOWN TRANSITIONS - Specific handling for hybrid shutdown ending
+            elseif (($event.EventName -match "Unknown") -and ($event.EventType -eq "Exit") -and 
+                    ($event.ScenarioType -eq 6)) {
+                # This is likely the end of a hybrid shutdown period
+                Write-Verbose "    -> Found hybrid shutdown transition: $($event.EventName)"
+                if (-not $bestCandidateRoot) {
+                    $bestCandidateRoot = $event
+                    $bestCandidateType = "System"
+                    $bestCandidateReason = "End of Application API-initiated hybrid shutdown leading to $($unavailableStates[0])"
+                }
+                # For hybrid shutdown transitions, stop here - this is the proximate cause
+                break
+            }
+            
+            # 6. SYSTEM OPERATIONS - Lowest priority, but distinguish Application API
             elseif ($systemOperations | Where-Object { $event.EventName -match $_ }) {
                 Write-Verbose "    -> Found system operation: $($event.EventName)"
                 if (-not $bestCandidateRoot) {
                     $bestCandidateRoot = $event
                     $bestCandidateType = "System"
-                    $bestCandidateReason = "System operation ($($event.EventName)) leading to $($unavailableStates[0])"
+                    if ($event.EventName -match "Application API") {
+                        $bestCandidateReason = "Application-initiated action ($($event.EventName)) leading to $($unavailableStates[0])"
+                    } else {
+                        $bestCandidateReason = "System operation ($($event.EventName)) leading to $($unavailableStates[0])"
+                    }
                 }
             }
             
