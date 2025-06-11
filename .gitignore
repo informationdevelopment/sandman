@@ -26,4 +26,11 @@ Thumbs.db
 *.suo
 *.user
 *.userosscache
-*.sln.docstates 
+*.sln.docstates
+
+# Ignore the build output directory
+build/
+
+# Ignore user-specific files
+*.user
+*.suo 
