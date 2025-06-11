@@ -33,7 +33,4 @@ foreach ($script in $publicFunctions) {
     catch {
         Write-Error "Failed to process public script '$script': $_"
     }
-}
-
-# Export ONLY the public functions by their base name
-Export-ModuleMember -Function (Get-ChildItem -Path (Join-Path $PSScriptRoot 'Public/*.ps1') | Select-Object -ExpandProperty BaseName) 
+} 

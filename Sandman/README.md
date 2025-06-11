@@ -95,4 +95,13 @@ The module provides detailed output including:
 
 ## License
 
-MIT License 
+MIT License
+
+## Sandman Module
+
+This PowerShell module provides tools to analyze Windows Sleep Study reports (`sleepstudy-report.html`). It is designed to help system administrators and IT professionals determine periods of system availability, identify what processes are running during sleep, and diagnose potential issues with system sleep states. This is particularly useful for planning maintenance windows in an RMM environment.
+
+## Features
+
+*   **Sleep Study Analysis**: Parses the HTML sleep study report to extract critical information.
+*   **Availability Reporting**: Generates reports on system uptime and sleep intervals. 
