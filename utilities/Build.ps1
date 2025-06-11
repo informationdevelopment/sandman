@@ -9,12 +9,12 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Get the script's directory and resolve the project root (one level up)
-$PSScriptRoot = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..')).Path
+$ProjectRoot = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..')).Path
 
 # --- Configuration ---
 $moduleName = 'Sandman'
-$buildDir = Join-Path -Path $PSScriptRoot -ChildPath 'build'
-$moduleSourcePath = Join-Path -Path $PSScriptRoot -ChildPath $moduleName
+$buildDir = Join-Path -Path $ProjectRoot -ChildPath 'build'
+$moduleSourcePath = Join-Path -Path $ProjectRoot -ChildPath $moduleName
 
 # Define destination paths for the final artifacts
 $finalZipPath = Join-Path -Path $buildDir -ChildPath "$moduleName.zip"
