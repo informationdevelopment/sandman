@@ -29,7 +29,7 @@ function New-SandmanTrainingDatabase {
                 try {
                     $scenarios = Get-ScenariosFromReport -ReportPath $file.Path
                     if ($scenarios) {
-                        $allScenarios.AddRange($scenarios)
+                        foreach ($row in $scenarios) { $allScenarios.Add($row) }
                         Write-Host "  Found $($scenarios.Count) scenarios." -ForegroundColor Cyan
                     }
                 }
