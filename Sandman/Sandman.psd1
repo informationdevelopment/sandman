@@ -17,7 +17,9 @@
         'Get-SleepStudyAnalysis',
         'New-SandmanTrainingDatabase',
         'Get-SandmanScenarioPattern',
-        'New-SandmanEventTimelineFile'
+        'New-SandmanEventTimelineFile',
+        'Invoke-SandmanFromScenarios',
+        'Find-SyntheticCandidates'
     )
 
     # Scripts to run in the module's scope to make private functions available
